@@ -1,0 +1,12 @@
+[package]
+name = "pixiwave"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+argparse = "0.2.2"
+crossterm = "0.29.0"
+ratatui = "0.30.0"
+unicode-width = "0.2.2"
+vcd = "0.7.0"
+
