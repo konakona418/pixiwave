@@ -265,7 +265,9 @@ impl App {
         }
 
         self.left_selected_row = self.left_selected_row.min(entries.len().saturating_sub(1));
-        self.select_signal_from_tree_entry(&entries[self.left_selected_row]);
+        if self.focus == PaneFocus::Signals {
+            self.select_signal_from_tree_entry(&entries[self.left_selected_row]);
+        }
 
         let rows = max_rows.max(1).min(entries.len());
         self.left_scroll = self.left_scroll.min(entries.len().saturating_sub(rows));
@@ -399,11 +401,25 @@ impl App {
     }
 
     fn visible_signal_indices_all(&self) -> Vec<usize> {
-        self.signal_visible
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, visible)| if *visible { Some(idx) } else { None })
+        let mut ordered = Vec::new();
+        for child in &self.tree_nodes[0].children {
+            self.collect_leaf_signal_indices(*child, &mut ordered);
+        }
+
+        ordered
+            .into_iter()
+            .filter(|idx| self.signal_visible.get(*idx).copied().unwrap_or(false))
             .collect()
+    }
+
+    fn collect_leaf_signal_indices(&self, node_index: usize, out: &mut Vec<usize>) {
+        let node = &self.tree_nodes[node_index];
+        if let Some(signal_index) = node.signal_index {
+            out.push(signal_index);
+        }
+        for child in &node.children {
+            self.collect_leaf_signal_indices(*child, out);
+        }
     }
 
     fn clamp_time_window(&mut self) {
@@ -612,6 +628,28 @@ mod tests {
         assert_eq!(app.focus, PaneFocus::Signals);
         app.toggle_focus();
         assert_eq!(app.focus, PaneFocus::Waveform);
+    }
+
+    #[test]
+    fn waveform_move_not_overwritten_by_tree_when_waveform_focused() {
+        let mut app = App::new(
+            db_with_timescale("1ms", 1_000_000_000, &["top.a", "top.b", "top.c"]),
+            "test".to_string(),
+            RuntimeConfig::default(),
+        );
+
+        let _ = app.signal_tree_window(20);
+        app.move_down();
+        let _ = app.signal_tree_window(20);
+
+        app.toggle_focus();
+        let before_wave_move = app.selected_signal;
+        app.move_down();
+        let selected_after_wave_move = app.selected_signal;
+        let _ = app.signal_tree_window(20);
+
+        assert_ne!(selected_after_wave_move, before_wave_move);
+        assert_eq!(app.selected_signal, selected_after_wave_move);
     }
 
     #[test]
