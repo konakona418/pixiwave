@@ -50,3 +50,7 @@ Common options:
 - `v`: toggle selected signal visible/hidden
 - `a`: toggle all visible / all hidden
 - `h`: toggle help row in status bar
+
+## Demo
+
+![demo](./img/demo.png)
