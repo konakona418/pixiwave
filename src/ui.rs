@@ -7,7 +7,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use crate::app::App;
+use crate::app::{App, PaneFocus};
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     let root = Layout::default()
@@ -31,49 +31,82 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     render_footer(frame, app, root[1], body[1].width);
 }
 
-fn render_signal_list(frame: &mut Frame, app: &App, area: Rect) {
-    let items: Vec<ListItem> = app
-        .db
-        .signals
-        .iter()
-        .enumerate()
-        .map(|(idx, signal)| {
-            let mark = if app.is_signal_visible(idx) {
-                "[x]"
+fn render_signal_list(frame: &mut Frame, app: &mut App, area: Rect) {
+    let inner_height = area.height.saturating_sub(2);
+    let (entries, selected_row) = app.signal_tree_window(usize::from(inner_height.max(1)));
+
+    let items: Vec<ListItem> = entries
+        .into_iter()
+        .map(|entry| {
+            let indent = "  ".repeat(entry.depth);
+            let icon = if entry.is_scope {
+                if entry.expanded { "▾" } else { "▸" }
             } else {
-                "[ ]"
+                "•"
             };
-            let style = if app.is_signal_visible(idx) {
+
+            let mark = entry
+                .signal_index
+                .map(|idx| {
+                    if app.is_signal_visible(idx) {
+                        "[x]"
+                    } else {
+                        "[ ]"
+                    }
+                })
+                .unwrap_or(" ");
+
+            let style = if entry
+                .signal_index
+                .is_some_and(|idx| app.is_signal_visible(idx))
+            {
                 Style::default().fg(Color::Rgb(170, 210, 255))
             } else {
                 Style::default().fg(Color::DarkGray)
             };
+
             ListItem::new(Line::from(Span::styled(
-                format!("{} {} [{}]", mark, signal.name, signal.width),
+                format!("{}{}{}{}", indent, icon, mark, entry.label),
                 style,
             )))
         })
         .collect();
 
+    let style = if app.focus == PaneFocus::Signals {
+        Style::default().bold()
+    } else {
+        Style::default()
+    };
+
     let list = List::new(items)
-        .block(Block::default().borders(Borders::ALL).title("Signals"))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(Line::from("Signals").style(style)),
+        )
         .highlight_style(
             Style::default()
                 .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+                .add_modifier(Modifier::BOLD)
+                .bg(Color::Rgb(26, 34, 52)),
         )
         .highlight_symbol("▶ ");
 
     let mut state = ListState::default();
-    if !app.db.signals.is_empty() {
-        state.select(Some(app.selected_signal));
-    }
-
+    state.select(selected_row);
     frame.render_stateful_widget(list, area, &mut state);
 }
 
-fn render_wave_tabular(frame: &mut Frame, app: &App, area: Rect) {
-    let block = Block::default().borders(Borders::ALL).title("Waveform");
+fn render_wave_tabular(frame: &mut Frame, app: &mut App, area: Rect) {
+    let style = if app.focus == PaneFocus::Waveform {
+        Style::default().bold()
+    } else {
+        Style::default()
+    };
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(Line::from("Waveform").style(style));
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -94,7 +127,7 @@ fn render_wave_tabular(frame: &mut Frame, app: &App, area: Rect) {
     let value_col_width = app.config.ui.value_col_width.max(4);
     let per_signal_rows = app.config.ui.per_signal_rows.max(1);
     let max_signals = (usize::from(table_area.height) / per_signal_rows).max(1);
-    let visible_indices = app.visible_signal_indices_window(max_signals);
+    let visible_indices = app.waveform_window(max_signals);
 
     let max_name_width = visible_indices
         .iter()
@@ -147,9 +180,18 @@ fn render_wave_tabular(frame: &mut Frame, app: &App, area: Rect) {
     }
 
     let mut rows = Vec::new();
+    rows.push(Row::new(vec![
+        Line::from(" "),
+        Line::from(" "),
+        Line::from(Span::styled(
+            "·".repeat(usize::from(wave_col_width)),
+            Style::default().fg(Color::Rgb(45, 58, 80)),
+        )),
+    ]));
+
     for idx in visible_indices {
         let signal = &app.db.signals[idx];
-        let selected = idx == app.selected_signal;
+        let selected = idx == app.selected_signal && app.focus == PaneFocus::Waveform;
         let name = truncate_with_width(&signal.name, usize::from(name_col_width));
         let value_text = if signal.width > 1 {
             crate::render_engine::format_value(signal.value_at(app.time_start))
@@ -288,6 +330,13 @@ fn render_footer(frame: &mut Frame, app: &App, area: Rect, wave_columns: u16) {
             ),
             Span::raw(" pan  "),
             Span::styled(
+                "Enter",
+                Style::default()
+                    .fg(Color::Rgb(190, 255, 170))
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(" fold/unfold  "),
+            Span::styled(
                 "+/-",
                 Style::default()
                     .fg(Color::Rgb(120, 255, 180))
@@ -300,7 +349,14 @@ fn render_footer(frame: &mut Frame, app: &App, area: Rect, wave_columns: u16) {
                     .fg(Color::Rgb(180, 180, 255))
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::raw(" select  "),
+            Span::raw(" scroll  "),
+            Span::styled(
+                "Tab",
+                Style::default()
+                    .fg(Color::Rgb(250, 220, 140))
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(" focus  "),
             Span::styled(
                 "v",
                 Style::default()
@@ -346,6 +402,22 @@ fn render_footer(frame: &mut Frame, app: &App, area: Rect, wave_columns: u16) {
                 Style::default().fg(Color::Rgb(210, 245, 255)),
             ),
             Span::styled(
+                "focus:",
+                Style::default()
+                    .fg(Color::Rgb(250, 220, 140))
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(
+                    "{}  ",
+                    match app.focus {
+                        PaneFocus::Signals => "signals",
+                        PaneFocus::Waveform => "waveform",
+                    }
+                ),
+                Style::default().fg(Color::Rgb(250, 240, 180)),
+            ),
+            Span::styled(
                 "t:",
                 Style::default()
                     .fg(Color::Rgb(160, 255, 170))
@@ -366,12 +438,12 @@ fn render_footer(frame: &mut Frame, app: &App, area: Rect, wave_columns: u16) {
                 Style::default().fg(Color::Rgb(255, 210, 235)),
             ),
             Span::styled(
-                "h",
+                "h:",
                 Style::default()
                     .fg(Color::Rgb(255, 140, 140))
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::raw(" show help  "),
+            Span::raw("help  "),
             Span::styled(
                 format!("{}", app.status_message),
                 Style::default()

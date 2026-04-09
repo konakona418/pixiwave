@@ -42,9 +42,11 @@ Common options:
 ## Keys
 
 - `q` / `Esc`: quit
+- `Tab`: switch focus between signal tree and waveform pane
+- `↑` / `↓`: scroll current focused pane
+- `Enter`: fold/unfold selected signal tree node (when focus is signal tree)
 - `←` / `→`: pan timeline
 - `+` / `-`: zoom in / out (time per column)
-- `↑` / `↓`: select signal
 - `v`: toggle selected signal visible/hidden
 - `a`: toggle all visible / all hidden
 - `h`: toggle help row in status bar

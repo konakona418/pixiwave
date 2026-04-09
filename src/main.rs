@@ -69,15 +69,17 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<Stdout>>, app: &mut App) -> 
 fn handle_key(app: &mut App, key: KeyCode) {
     match key {
         KeyCode::Char('q') | KeyCode::Esc => app.quit(),
-        KeyCode::Left => app.pan_left(),
-        KeyCode::Right => app.pan_right(),
+        KeyCode::Tab => app.toggle_focus(),
+        KeyCode::Enter => app.enter_action(),
+        KeyCode::Left => app.action_left(),
+        KeyCode::Right => app.action_right(),
         KeyCode::Char('+') | KeyCode::Char('=') => app.zoom_in(),
         KeyCode::Char('-') => app.zoom_out(),
         KeyCode::Char('v') => app.toggle_selected_visibility(),
         KeyCode::Char('a') => app.toggle_all_visibility(),
         KeyCode::Char('h') => app.toggle_help(),
-        KeyCode::Up => app.select_previous(),
-        KeyCode::Down => app.select_next(),
+        KeyCode::Up => app.move_up(),
+        KeyCode::Down => app.move_down(),
         _ => {}
     }
 }
